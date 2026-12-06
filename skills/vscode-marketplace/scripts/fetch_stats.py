@@ -2,7 +2,10 @@
 """Fetch VS Code Marketplace extension stats via the gallery query API."""
 
 import argparse
+from datetime import datetime
 import json
+import os
+from pathlib import Path
 import sys
 import urllib.error
 import urllib.parse
@@ -93,12 +96,105 @@ def summarize_extension(ext: dict) -> dict:
     }
 
 
+def default_history_path() -> Path:
+    """Return the default path for storing extension install history."""
+    env_path = os.environ.get("HERMES_VSCODE_HISTORY_FILE")
+    if env_path:
+        return Path(env_path).expanduser()
+    return Path(__file__).resolve().parent.parent / "data" / "history.json"
+
+
+def load_history(history_path: Path) -> dict:
+    """Load recorded extension install snapshots from JSON."""
+    if not history_path.exists():
+        return {}
+    try:
+        with history_path.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_history(history_path: Path, history: dict) -> None:
+    """Persist extension install snapshots to JSON."""
+    history_path.parent.mkdir(parents=True, exist_ok=True)
+    with history_path.open("w", encoding="utf-8") as f:
+        json.dump(history, f, indent=2)
+
+
+def compute_insights(entries: list) -> dict:
+    """Compute install-growth insights from recorded snapshots."""
+    if not entries:
+        return {"totalChecks": 0}
+
+    latest = entries[-1]
+    first = entries[0]
+    insights = {
+        "totalChecks": len(entries),
+        "checkedAt": latest["checkedAt"],
+        "firstCheckedAt": first["checkedAt"],
+        "deltaSinceFirst": latest["installs"] - first["installs"],
+    }
+
+    if len(entries) >= 2:
+        prev = entries[-2]
+        insights["previousCheckedAt"] = prev["checkedAt"]
+        insights["previousInstalls"] = prev["installs"]
+        insights["previousVersion"] = prev.get("version")
+        insights["versionChanged"] = prev.get("version") != latest.get("version")
+        insights["installDelta"] = latest["installs"] - prev["installs"]
+
+        try:
+            t_first = datetime.fromisoformat(first["checkedAt"])
+            t_latest = datetime.fromisoformat(latest["checkedAt"])
+            elapsed_days = (t_latest - t_first).total_seconds() / 86400.0
+            if elapsed_days > 0:
+                insights["avgDailyInstalls"] = round(
+                    (latest["installs"] - first["installs"]) / elapsed_days, 2
+                )
+        except ValueError:
+            pass
+    else:
+        insights["previousCheckedAt"] = None
+        insights["previousInstalls"] = None
+        insights["previousVersion"] = None
+        insights["versionChanged"] = False
+        insights["installDelta"] = 0
+
+    return insights
+
+
+def record_snapshot(history_path: Path, summary: dict) -> tuple:
+    """Append the current install snapshot with date/time and return (insights, recent_history)."""
+    history = load_history(history_path)
+    ext_id = summary["extensionId"]
+    entries = history.get(ext_id, [])
+    if not isinstance(entries, list):
+        entries = []
+
+    snapshot = {
+        "checkedAt": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "version": summary.get("version"),
+        "lastUpdated": summary.get("lastUpdated"),
+        "installs": summary.get("installs", 0),
+        "updateCount": summary.get("updateCount", 0),
+        "rating": summary.get("rating"),
+        "ratingCount": summary.get("ratingCount", 0),
+    }
+    entries.append(snapshot)
+    history[ext_id] = entries
+    save_history(history_path, history)
+    return compute_insights(entries), entries[-5:]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Fetch VS Code Marketplace stats as compact JSON."
     )
     parser.add_argument(
         "target",
+        nargs="?",
         help="Extension ID (publisher.extension), Marketplace URL, or search query with --search.",
     )
     parser.add_argument(
@@ -107,14 +203,71 @@ def main() -> int:
         help="Search by keyword instead of exact publisher.extension lookup.",
     )
     parser.add_argument(
+        "--history",
+        action="store_true",
+        help="Show recorded install history and insights for an extension ID without querying the API.",
+    )
+    parser.add_argument(
+        "--history-file",
+        type=Path,
+        default=None,
+        help="Custom JSON path for storing install history.",
+    )
+    parser.add_argument(
+        "--no-record",
+        action="store_true",
+        help="Do not save this check to install history.",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=5,
-        help="Maximum results to return when using --search (default: 5).",
+        help="Maximum results to return when using --search or --history (default: 5).",
     )
     args = parser.parse_args()
 
+    history_path = args.history_file or default_history_path()
+
+    if args.history:
+        history = load_history(history_path)
+        limit = max(1, args.limit)
+        if not args.target:
+            if not history:
+                print(json.dumps({"error": "No recorded install history found."}))
+                return 1
+            all_summary = {
+                ext_id: {
+                    "insights": compute_insights(entries),
+                    "history": entries[-limit:],
+                }
+                for ext_id, entries in sorted(history.items())
+                if isinstance(entries, list) and entries
+            }
+            print(json.dumps(all_summary, indent=2))
+            return 0
+
+        target = normalize_target(args.target)
+        entries = history.get(target, [])
+        if not entries:
+            print(json.dumps({"error": f"No recorded history for '{target}'"}))
+            return 1
+        print(
+            json.dumps(
+                {
+                    "extensionId": target,
+                    "insights": compute_insights(entries),
+                    "history": entries[-limit:],
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    if not args.target:
+        parser.error("target is required unless --history is specified")
+
     target = normalize_target(args.target)
+
     filter_type = 10 if args.search else 7
     page_size = max(1, min(args.limit, 25)) if args.search else 1
 
@@ -141,6 +294,10 @@ def main() -> int:
         summary = [summarize_extension(ext) for ext in extensions]
     else:
         summary = summarize_extension(extensions[0])
+        if not args.no_record:
+            insights, recent_history = record_snapshot(history_path, summary)
+            summary["insights"] = insights
+            summary["recentHistory"] = recent_history
 
     print(json.dumps(summary, indent=2))
     return 0

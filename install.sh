@@ -9,6 +9,7 @@ REPO="${HERMES_SKILLS_REPO:-$DEFAULT_REPO}"
 BRANCH="${HERMES_SKILLS_BRANCH:-$DEFAULT_BRANCH}"
 LOCAL_DIR=""
 ACTION="install"
+FORCE=0
 TARGETS=()
 
 TMP_DIR=""
@@ -51,6 +52,7 @@ Options:
   -b, --branch <branch>   GitHub branch to fetch from (default: main)
       --repo <owner/repo> GitHub repository (default: codershubinc/hemes-skills)
       --local <dir>       Install from a local repository checkout instead of GitHub
+  -f, --force             Force reinstall/update even if local version matches manifest
 
 Examples:
   ./install.sh --list
@@ -97,6 +99,10 @@ parse_args() {
         [[ $# -lt 2 ]] && { log_err "Missing value for $1"; exit 1; }
         LOCAL_DIR="$2"
         shift 2
+        ;;
+      -f|--force)
+        FORCE=1
+        shift
         ;;
       -h|--help)
         usage
@@ -182,22 +188,53 @@ load_manifest() {
 
 list_skills() {
   local manifest_path="$TMP_DIR/manifest.json"
-  python3 - "$manifest_path" <<'PY'
-import json, sys
+  python3 - "$manifest_path" "$HERMES_SKILLS_DIR" <<'PY'
+import json, os, shutil, sys, textwrap
 
 with open(sys.argv[1], "r", encoding="utf-8") as f:
     data = json.load(f)
 
+skills_dir = sys.argv[2]
 skills = data.get("skills", {})
 if not skills:
     print("No skills registered in manifest.json.")
     sys.exit(0)
 
-print("Available skills:")
+use_color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+BOLD = "\033[1m" if use_color else ""
+DIM = "\033[2m" if use_color else ""
+CYAN = "\033[36m" if use_color else ""
+GREEN = "\033[32m" if use_color else ""
+RESET = "\033[0m" if use_color else ""
+
+term_width = shutil.get_terminal_size((80, 24)).columns
+wrap_width = max(48, min(term_width - 4, 88))
+
+count = len(skills)
+noun = "skill" if count == 1 else "skills"
+header = f"Hermes Skills Registry ({count} {noun})"
+print(f"\n{BOLD}{header}{RESET}")
+print(f"{DIM}{'─' * len(header)}{RESET}\n")
+
 for slug, meta in sorted(skills.items()):
-    desc = meta.get("description", "")
+    installed = os.path.isdir(os.path.join(skills_dir, slug))
+    badge = f" {GREEN}[installed]{RESET}" if installed else ""
+    version = meta.get("version", "").strip()
+    ver_tag = f" {DIM}v{version}{RESET}" if version else ""
+    author = meta.get("author", "").strip()
+    byline = f" {DIM}by {author}{RESET}" if author else ""
+    print(f"  {BOLD}{CYAN}{slug}{RESET}{ver_tag}{byline}{badge}")
+
+    desc = meta.get("description", "").strip()
+    if desc:
+        for line in textwrap.wrap(desc, width=wrap_width):
+            print(f"    {line}")
+
+    tags = ", ".join(meta.get("tags", [])) or "none"
     deps = ", ".join(meta.get("dependencies", [])) or "none"
-    print(f"  - {slug}: {desc} (deps: {deps})")
+    print(f"    {DIM}tags: {tags}  |  deps: {deps}{RESET}\n")
+
+print(f"{DIM}Install a skill: ./install.sh <skill-name>  |  Install all: ./install.sh --all{RESET}")
 PY
 }
 
@@ -252,6 +289,64 @@ PY
   if [[ ${#invalid[@]} -gt 0 ]]; then
     log_err "Unknown skill(s): ${invalid[*]}. Run with --list to see available skills."
     exit 1
+  fi
+}
+
+filter_outdated_targets() {
+  if [[ "$FORCE" -eq 1 ]]; then
+    return
+  fi
+
+  local manifest_path="$TMP_DIR/manifest.json"
+  local outdated=()
+
+  while IFS='|' read -r status slug local_ver remote_ver; do
+    if [[ "$status" == "UP_TO_DATE" ]]; then
+      log_info "Skill '$slug' is already up to date (v${remote_ver})."
+    else
+      log_info "Update available for '$slug': ${local_ver} -> ${remote_ver}"
+      outdated+=("$slug")
+    fi
+  done < <(python3 - "$manifest_path" "$HERMES_SKILLS_DIR" "${TARGETS[@]}" <<'PY'
+import json, os, re, sys
+
+manifest_path = sys.argv[1]
+skills_dir = sys.argv[2]
+targets = sys.argv[3:]
+
+with open(manifest_path, "r", encoding="utf-8") as f:
+    manifest = json.load(f)
+
+def read_local_version(skill_dir: str) -> str:
+    skill_md = os.path.join(skill_dir, "SKILL.md")
+    if not os.path.isfile(skill_md):
+        return ""
+    with open(skill_md, "r", encoding="utf-8") as f:
+        text = f.read(4096)
+    m = re.match(r"^---\s*\n(.*?)\n---", text, re.DOTALL)
+    if not m:
+        return ""
+    for line in m.group(1).splitlines():
+        kv = re.match(r"^\s*version\s*:\s*['\"]?([^'\"#\s]+)['\"]?", line)
+        if kv:
+            return kv.group(1).strip()
+    return ""
+
+skills = manifest.get("skills", {})
+for slug in targets:
+    remote_ver = str(skills.get(slug, {}).get("version", "")).strip()
+    local_ver = read_local_version(os.path.join(skills_dir, slug))
+    if remote_ver and local_ver == remote_ver:
+        print(f"UP_TO_DATE|{slug}|{local_ver}|{remote_ver}")
+    else:
+        print(f"OUTDATED|{slug}|{local_ver or 'unknown'}|{remote_ver or 'unknown'}")
+PY
+)
+
+  TARGETS=("${outdated[@]}")
+  if [[ ${#TARGETS[@]} -eq 0 ]]; then
+    log_info "All checked skills are already up to date. Nothing to download."
+    exit 0
   fi
 }
 
@@ -381,6 +476,9 @@ main() {
 
   ensure_skills_dir
   resolve_targets
+  if [[ "$ACTION" == "update" ]]; then
+    filter_outdated_targets
+  fi
   check_skill_dependencies
   fetch_targets
   install_targets

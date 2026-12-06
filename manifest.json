@@ -3,6 +3,8 @@
   "repository": "codershubinc/hemes-skills",
   "skills": {
     "vscode-marketplace": {
+      "version": "1.1.0",
+      "author": "codershubinc",
       "description": "Fetch VS Code extension install counts, version, and rating from the Marketplace gallery API.",
       "tags": [
         "vscode",

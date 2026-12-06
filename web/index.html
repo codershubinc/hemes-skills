@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hermes Skills — Modular Skill Packages for Hermes</title>
+  <meta name="description" content="Self-contained, selective-install skill packages for Hermes with zero-bloat discovery and local helper scripts." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a href="#" class="brand">
+        <span class="brand-mark">⌘</span>
+        <span>hermes-skills</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#skills">Skills</a>
+        <a href="#pipeline">Pipeline</a>
+        <a href="#architecture">Architecture</a>
+        <a href="https://github.com/codershubinc/hemes-skills" target="_blank" rel="noreferrer" class="nav-cta">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero & Interactive Command Builder -->
+    <section class="hero container">
+      <div class="pill">Selective Bash Installer · Zero Full Clone</div>
+      <h1>Modular skills for <span class="accent">Hermes</span>.</h1>
+      <p class="hero-sub">
+        Install only the skills you need directly into <code>~/.hermes/skills/</code>.
+        Heavy parsing and API calls run locally in <code>scripts/</code> to keep context usage near zero.
+      </p>
+
+      <div class="cmd-builder" id="quick-install">
+        <div class="cmd-header">
+          <div class="cmd-tabs" role="tablist" aria-label="Install mode">
+            <button class="tab-btn active" data-mode="selected" type="button">Selected Skills</button>
+            <button class="tab-btn" data-mode="all" type="button">Install All (<code>--all</code>)</button>
+            <button class="tab-btn" data-mode="list" type="button">List Registry (<code>--list</code>)</button>
+            <button class="tab-btn" data-mode="update" type="button">Update (<code>--update</code>)</button>
+          </div>
+          <span class="cmd-hint" id="selected-count">1 skill selected</span>
+        </div>
+
+        <div class="cmd-box">
+          <pre><code id="install-command">curl -fsSL https://raw.githubusercontent.com/codershubinc/hemes-skills/main/install.sh | bash -s -- vscode-marketplace</code></pre>
+          <button class="copy-btn" id="copy-command-btn" type="button" aria-label="Copy install command">
+            Copy
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Skills Registry -->
+    <section class="section container" id="skills">
+      <div class="section-head">
+        <div>
+          <h2>Skills Registry</h2>
+          <p class="section-sub">Loaded from <code>manifest.json</code>. Click a skill to add or remove it from your install command.</p>
+        </div>
+        <div class="search-wrap">
+          <input
+            type="search"
+            id="skill-search"
+            placeholder="Filter by name, tag, or dependency..."
+            aria-label="Filter skills"
+          />
+        </div>
+      </div>
+
+      <div class="skills-grid" id="skills-grid">
+        <!-- Populated by app.js -->
+      </div>
+    </section>
+
+    <!-- 4-Stage Pipeline -->
+    <section class="section container" id="pipeline">
+      <div class="section-head">
+        <div>
+          <h2>4-Stage Selective Installer</h2>
+          <p class="section-sub">Fast provisioning over <code>curl</code> with no permanent repository clone.</p>
+        </div>
+      </div>
+
+      <div class="pipeline-grid">
+        <article class="stage-card">
+          <span class="stage-num">01</span>
+          <h3>Argument &amp; Flag Parsing</h3>
+          <p>Reads trailing skill slugs alongside utility flags like <code>--list</code>, <code>--all</code>, <code>--update</code>, and <code>--remove</code>.</p>
+        </article>
+        <article class="stage-card">
+          <span class="stage-num">02</span>
+          <h3>Pre-Flight Checks</h3>
+          <p>Verifies <code>~/.hermes/skills/</code>, checks core tools, validates slugs against <code>manifest.json</code>, and warns on missing CLI deps.</p>
+        </article>
+        <article class="stage-card">
+          <span class="stage-num">03</span>
+          <h3>Targeted Fetching</h3>
+          <p>Streams a tarball into a temporary <code>/tmp</code> staging directory and extracts only matching <code>skills/&lt;name&gt;/</code> folders.</p>
+        </article>
+        <article class="stage-card">
+          <span class="stage-num">04</span>
+          <h3>Install &amp; Permissioning</h3>
+          <p>Copies folders into <code>~/.hermes/skills/</code>, runs <code>chmod +x</code> on <code>scripts/</code>, and removes temporary staging files.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Architecture & Sync -->
+    <section class="section container" id="architecture">
+      <div class="arch-grid">
+        <div class="arch-card">
+          <h2>Skill Package Anatomy</h2>
+          <p class="section-sub">Each skill lives in an isolated directory under <code>skills/&lt;skill-name&gt;/</code>.</p>
+          <pre class="tree-block"><code>skills/vscode-marketplace/
+├── SKILL.md          # YAML frontmatter + instructions
+├── scripts/          # Local Python/Bash helpers
+│   └── fetch_stats.py
+└── references/       # On-demand API notes &amp; schemas
+    └── gallery-api.md</code></pre>
+        </div>
+
+        <div class="arch-card">
+          <h2>Native Hermes Sync</h2>
+          <p class="section-sub">Hermes discovers skills dynamically from <code>~/.hermes/skills/</code>.</p>
+          <ul class="sync-list">
+            <li>
+              <strong>New sessions:</strong> Picked up automatically with zero-cost frontmatter indexing.
+            </li>
+            <li>
+              <strong>Running Discord / Gateway bot:</strong> Sync immediately with
+              <code>hermes gateway restart</code>.
+            </li>
+            <li>
+              <strong>Single-file skills:</strong> Use <code>hermes skills install &lt;url&gt;</code> when no <code>scripts/</code> folder is needed.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>hermes-skills · Modular skills for Hermes</span>
+      <a href="https://github.com/codershubinc/hemes-skills" target="_blank" rel="noreferrer">
+        github.com/codershubinc/hemes-skills
+      </a>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
