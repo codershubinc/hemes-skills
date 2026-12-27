@@ -5,6 +5,16 @@ const FALLBACK_MANIFEST = {
   version: 1,
   repository: "codershubinc/hemes-skills",
   skills: {
+    todos: {
+      version: "1.0.0",
+      author: "codershubinc",
+      description:
+        "Manage personal todos (add, list, complete, update, delete) backed by local JSON storage.",
+      tags: ["todos", "tasks", "productivity", "json"],
+      dependencies: ["python3"],
+      toolsets: ["terminal"],
+      has_scripts: true,
+    },
     "vscode-marketplace": {
       author: "codershubinc",
       description:

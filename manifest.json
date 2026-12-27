@@ -2,6 +2,24 @@
   "version": 1,
   "repository": "codershubinc/hemes-skills",
   "skills": {
+    "todos": {
+      "version": "1.0.1",
+      "author": "codershubinc",
+      "description": "Manage personal todos (add, list, complete, update, delete) backed by local JSON storage.",
+      "tags": [
+        "todos",
+        "tasks",
+        "productivity",
+        "json"
+      ],
+      "dependencies": [
+        "python3"
+      ],
+      "toolsets": [
+        "terminal"
+      ],
+      "has_scripts": true
+    },
     "vscode-marketplace": {
       "version": "1.1.0",
       "author": "codershubinc",
