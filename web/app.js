@@ -176,13 +176,16 @@ function renderSkills(filterText = "") {
 
 async function init() {
   let manifest = FALLBACK_MANIFEST;
-  try {
-    const res = await fetch("../manifest.json");
-    if (res.ok) {
-      manifest = await res.json();
+  for (const url of ["./manifest.json", "../manifest.json"]) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        manifest = await res.json();
+        break;
+      }
+    } catch {
+      // Fallback to next path or FALLBACK_MANIFEST when opened directly via file://
     }
-  } catch {
-    // Fallback used when opened directly via file://
   }
 
   allSkills = manifest.skills || {};
