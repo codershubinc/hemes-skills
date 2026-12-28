@@ -5,6 +5,16 @@ const FALLBACK_MANIFEST = {
   version: 1,
   repository: "codershubinc/hemes-skills",
   skills: {
+    "git-commit-conventions": {
+      version: "1.0.0",
+      author: "codershubinc",
+      description:
+        "Split working-tree changes into chronological, date-grouped Conventional Commits with automated multi-repo check and push helpers.",
+      tags: ["git", "commits", "conventional-commits", "automation"],
+      dependencies: ["bash", "git", "python3"],
+      toolsets: ["terminal"],
+      has_scripts: true,
+    },
     todos: {
       version: "1.0.0",
       author: "codershubinc",
